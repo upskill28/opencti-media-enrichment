@@ -213,6 +213,18 @@ def update_report_description(report_id: str, description: str):
     })
 
 
+def delete_report(report_id: str) -> bool:
+    """Delete a report from OpenCTI."""
+    result = graphql_query("""
+        mutation($id: ID!) {
+            reportEdit(id: $id) {
+                delete
+            }
+        }
+    """, {"id": report_id})
+    return not result.get("errors")
+
+
 def get_unprocessed_media_reports(limit: int = BATCH_SIZE) -> List[Dict]:
     """Get media reports that don't have the enriched label."""
     thirty_days_ago = (datetime.now() - timedelta(days=30)).isoformat()
@@ -444,8 +456,12 @@ def process_reports(limit: int = BATCH_SIZE, auto_apply: bool = True):
         # Check relevance
         relevance = call_openai(RELEVANCE_CHECK_PROMPT, content)
         if "GENERIC" in relevance.upper():
-            print("  SKIP: Not threat intel")
-            add_label_to_report(report["id"], label_id)
+            print("  DELETE: Not threat intel")
+            if delete_report(report["id"]):
+                print("  Deleted from OpenCTI")
+            else:
+                print("  Failed to delete, adding label instead")
+                add_label_to_report(report["id"], label_id)
             continue
 
         # Generate summary
